@@ -3,7 +3,7 @@ package com.lightbrowser.app
 import android.os.Bundle
 import android.webkit.WebView
 
-/** One browser tab. [web] is null while the tab is unloaded (sleeping) to save RAM. */
+/** One browser tab. [web] is null while the tab is on the home page or unloaded (sleeping) to save RAM. */
 class Tab(val isPrivate: Boolean) {
     var web: WebView? = null
     var url: String = ""
@@ -11,4 +11,5 @@ class Tab(val isPrivate: Boolean) {
     var savedState: Bundle? = null
     var lastActive: Long = System.currentTimeMillis()
     var paused: Boolean = false
+    var desktop: Boolean = false
 }

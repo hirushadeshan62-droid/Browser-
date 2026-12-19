@@ -68,12 +68,12 @@ object Shield {
         }
     }
 
-    /** Turns what the user typed into a URL: https first, otherwise a search. */
-    fun toUrl(input: String): String {
+    /** Turns what the user typed into a URL: https first, otherwise a search with [searchTemplate]. */
+    fun toUrl(input: String, searchTemplate: String): String {
         val q = input.trim()
         if (q.startsWith("http://") || q.startsWith("https://") || q.startsWith("about:")) return q
         val looksLikeHost = !q.contains(" ") && (q.contains(".") || q.startsWith("localhost"))
         if (looksLikeHost) return "https://$q"
-        return "https://duckduckgo.com/?q=" + Uri.encode(q)
+        return searchTemplate + Uri.encode(q)
     }
 }

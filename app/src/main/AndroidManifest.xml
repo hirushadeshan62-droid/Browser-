@@ -8,8 +8,8 @@
 
     <application
         android:allowBackup="false"
-        android:icon="@drawable/ic_launcher"
-        android:label="Lite Browser"
+        android:icon="@mipmap/ic_launcher"
+        android:label="Sandy"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="true">
 

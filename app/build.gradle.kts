@@ -11,15 +11,27 @@ android {
         applicationId = "com.lightbrowser.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "2.0"
+    }
+
+    signingConfigs {
+        create("sandy") {
+            storeFile = file("sandy.jks")
+            storePassword = "sandy-key-2026"
+            keyAlias = "sandy"
+            keyPassword = "sandy-key-2026"
+        }
     }
 
     buildTypes {
-        release {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("sandy")
+        }
+        getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("sandy")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }
