@@ -19,6 +19,7 @@ import java.text.SimpleDateFormat
 import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 data class Item(
     val title: String,
@@ -83,12 +84,22 @@ object Feeds {
     private fun fetchSource(store: Store, s: Source): List<Item> {
         val isYt = s.kind == "yt"
         val url: String = if (isYt) {
-            val id = ytChannelId(store, s.value) ?: return emptyList()
+            val id = ytChannelId(store, s.value)
+            if (id == null) {
+                Diag.log("FEED ${s.name}: YouTube channel not found for \"${s.value}\"")
+                return emptyList()
+            }
             "https://www.youtube.com/feeds/videos.xml?channel_id=$id"
         } else {
             s.value
         }
-        val body = http(url) ?: return emptyList()
+        val err = StringBuilder()
+        val bytes = httpBytes(url, null, err)
+        if (bytes == null) {
+            Diag.log("FEED ${s.name}: download failed ($err) $url")
+            return emptyList()
+        }
+        val body = String(bytes, Charsets.UTF_8)
         var items = parseFeed(body, s.name, isYt)
         if (items.isEmpty() && body.contains("<html", true)) {
             // The link was a normal web page: look for the feed it advertises.
@@ -107,7 +118,27 @@ object Feeds {
                 }
             }
         }
+        val withImg = items.count { !it.image.isNullOrBlank() }
+        if (items.isEmpty()) {
+            Diag.log("FEED ${s.name}: ${bytes.size}B downloaded but 0 items. Starts with: " +
+                body.take(100).replace(Regex("\\s+"), " "))
+        } else {
+            val sample = items.firstOrNull { !it.image.isNullOrBlank() }?.image ?: "none"
+            Diag.log("FEED ${s.name}: ${items.size} items, $withImg with image. Example: $sample")
+        }
         return items.sortedByDescending { it.time }.take(if (isYt) 6 else 8)
+    }
+
+    /** Runs every section once and tests a few pictures. Results go to the diagnostics log. */
+    fun selfTest(store: Store) {
+        Diag.log("--- news test start ---")
+        for (sec in 0 until sectionNames.size) {
+            val items = loadSection(store, sec)
+            val withImg = items.filter { !it.image.isNullOrBlank() }
+            Diag.log("SECTION ${sectionNames[sec]}: ${items.size} items, ${withImg.size} with image")
+            for (item in withImg.take(2)) Images.probe(item.image ?: "", item.link)
+        }
+        Diag.log("--- news test end. Images so far: ${Images.okCount} ok, ${Images.failCount} failed ---")
     }
 
     /** Finds the YouTube channel id from a channel link, a UC... id, or a channel name. */
@@ -130,7 +161,7 @@ object Feeds {
                 }
             }
         } else {
-            val page = http("https://www.youtube.com/results?search_query=" + Uri.encode(q) + "&sp=EgIQAg%253D%253D")
+            val page = http("https://www.youtube.com/results?search_query=" + Uri.encode(q) + "&sp=EgIQAg%3D%3D")
             if (page != null) {
                 id = Regex("\"channelId\":\"(UC[A-Za-z0-9_-]{22})\"").find(page)?.groupValues?.get(1)
             }
@@ -153,7 +184,7 @@ object Feeds {
 
     private fun firstImg(html: String): String? {
         val m = Regex("<img[^>]+(?:data-src|src)=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE).find(html)
-        var u = m?.groupValues?.get(1) ?: return null
+        var u = m?.groupValues?.get(1)?.replace("&amp;", "&")?.trim() ?: return null
         if (u.startsWith("//")) u = "https:$u"
         return if (u.startsWith("http")) u else null
     }
@@ -181,8 +212,9 @@ object Feeds {
         return 0L
     }
 
-    private fun parseFeed(xml: String, sourceName: String, video: Boolean): List<Item> {
+    private fun parseFeed(raw: String, sourceName: String, video: Boolean): List<Item> {
         val out = mutableListOf<Item>()
+        val xml = raw.trimStart('\uFEFF', ' ', '\n', '\r', '\t')
         try {
             val p = Xml.newPullParser()
             p.setInput(StringReader(xml))
@@ -244,6 +276,7 @@ object Feeds {
             }
         } catch (e: Exception) {
             // keep what was parsed so far
+            Diag.log("FEED $sourceName: parse stopped after ${out.size} items (${e.javaClass.simpleName}: ${e.message})")
         }
         return out
     }
@@ -261,9 +294,10 @@ object Feeds {
 
     // ---------------------------------------------------------------- network
 
-    fun httpBytes(url: String): ByteArray? {
+    /** Downloads [url]. On failure returns null and, when [err] is given, writes the reason into it. */
+    fun httpBytes(url: String, referer: String? = null, err: StringBuilder? = null, image: Boolean = false): ByteArray? {
         var cur = url
-        for (i in 0 until 5) {
+        for (i in 0 until 6) {
             var c: HttpURLConnection? = null
             try {
                 c = URL(cur).openConnection() as HttpURLConnection
@@ -272,20 +306,35 @@ object Feeds {
                 c.instanceFollowRedirects = false
                 c.setRequestProperty("User-Agent", UA)
                 c.setRequestProperty("Accept-Language", "en,si;q=0.8")
+                if (image) c.setRequestProperty("Accept", "image/webp,image/png,image/jpeg,image/*;q=0.8,*/*;q=0.5")
+                if (!referer.isNullOrBlank()) c.setRequestProperty("Referer", referer)
                 val code = c.responseCode
                 if (code in 300..399) {
-                    val loc = c.getHeaderField("Location") ?: return null
+                    val loc = c.getHeaderField("Location")
+                    if (loc == null) {
+                        err?.append("redirect $code without Location")
+                        return null
+                    }
                     cur = URL(URL(cur), loc).toString()
                     continue
                 }
-                if (code !in 200..299) return null
+                if (code !in 200..299) {
+                    err?.append("HTTP $code")
+                    return null
+                }
+                if (image && c.contentLength > 8_000_000) {
+                    err?.append("image too large (${c.contentLength} bytes)")
+                    return null
+                }
                 return c.inputStream.use { it.readBytes() }
             } catch (e: Exception) {
+                err?.append(e.javaClass.simpleName + ": " + (e.message ?: ""))
                 return null
             } finally {
                 c?.disconnect()
             }
         }
+        err?.append("too many redirects")
         return null
     }
 
@@ -305,6 +354,11 @@ object Images {
     private val pool = Executors.newFixedThreadPool(3)
     private val ui = Handler(Looper.getMainLooper())
     private var dir: File? = null
+    private val ok = AtomicInteger(0)
+    private val failed = AtomicInteger(0)
+
+    val okCount: Int get() = ok.get()
+    val failCount: Int get() = failed.get()
 
     fun init(ctx: Context) {
         val d = File(ctx.cacheDir, "img")
@@ -319,29 +373,48 @@ object Images {
         }
     }
 
-    fun load(url: String?, view: ImageView, targetW: Int) {
+    fun load(url: String?, view: ImageView, targetW: Int, referer: String? = null, done: (() -> Unit)? = null) {
         view.tag = url
         view.setImageDrawable(null)
         if (url.isNullOrBlank()) return
         val hit = cache.get(url)
         if (hit != null) {
             view.setImageBitmap(hit)
+            done?.invoke()
             return
         }
         pool.execute {
-            val bmp = fetch(url, targetW)
+            val err = StringBuilder()
+            val bmp = fetch(url, targetW, referer, err)
             if (bmp != null) {
+                ok.incrementAndGet()
                 cache.put(url, bmp)
-                ui.post { if (view.tag == url) view.setImageBitmap(bmp) }
+                ui.post {
+                    if (view.tag == url) {
+                        view.setImageBitmap(bmp)
+                        done?.invoke()
+                    }
+                }
+            } else {
+                // log only the first failures so the log stays readable
+                if (failed.incrementAndGet() <= 12) Diag.log("IMG failed ($err) $url")
             }
         }
     }
 
-    private fun fetch(url: String, w: Int): Bitmap? {
+    /** Downloads one picture and logs the result. Call from a background thread. */
+    fun probe(url: String, referer: String?) {
+        val err = StringBuilder()
+        val bmp = fetch(url, 300, referer, err)
+        if (bmp != null) Diag.log("IMG test OK ${bmp.width}x${bmp.height} $url")
+        else Diag.log("IMG test FAILED ($err) $url")
+    }
+
+    private fun fetch(url: String, w: Int, referer: String?, err: StringBuilder): Bitmap? {
         try {
             val f = File(dir, Integer.toHexString(url.hashCode()) + "_" + url.length)
-            if (!f.exists()) {
-                val bytes = Feeds.httpBytes(url) ?: return null
+            if (!f.exists() || f.length() == 0L) {
+                val bytes = Feeds.httpBytes(url, referer, err, true) ?: return null
                 f.writeBytes(bytes)
             }
             val o = BitmapFactory.Options()
@@ -352,8 +425,18 @@ object Images {
             val o2 = BitmapFactory.Options()
             o2.inSampleSize = s
             o2.inPreferredConfig = Bitmap.Config.RGB_565
-            return BitmapFactory.decodeFile(f.path, o2)
+            val bmp = BitmapFactory.decodeFile(f.path, o2)
+            if (bmp == null) {
+                err.append("could not decode picture, ${f.length()} bytes")
+                f.delete()
+            }
+            return bmp
+        } catch (e: OutOfMemoryError) {
+            cache.evictAll()
+            err.append("out of memory")
+            return null
         } catch (e: Exception) {
+            err.append(e.javaClass.simpleName + ": " + (e.message ?: ""))
             return null
         }
     }

@@ -1,6 +1,12 @@
 package com.lightbrowser.app
 
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.LayerDrawable
+import android.view.MotionEvent
+import android.net.Uri
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
@@ -45,8 +51,54 @@ class HomeView(
 
     private fun dp(v: Int): Int = Ui.dp(act, v)
 
-    init {
+    private var downX = 0f
+    private var downY = 0f
+    private var pulled = false
+    private var swiped = false
+
+    private fun applyBackground() {
+        try {
+            if (store.bgPhoto && store.bgFile.exists()) {
+                val bmp = BitmapFactory.decodeFile(store.bgFile.path)
+                if (bmp != null) {
+                    background = LayerDrawable(arrayOf(BitmapDrawable(act.resources, bmp), ColorDrawable(Color.argb(150, 8, 7, 5))))
+                    return
+                }
+            }
+        } catch (e: Throwable) {
+            // fall back to plain colour
+        }
         setBackgroundColor(Ui.BG)
+    }
+
+    /** Pull down at the top to refresh, swipe sideways to change section. */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = ev.x
+                downY = ev.y
+                pulled = false
+                swiped = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = ev.x - downX
+                val dy = ev.y - downY
+                if (!pulled && scrollY == 0 && dy > dp(110) && Math.abs(dy) > Math.abs(dx) * 1.5f) {
+                    pulled = true
+                    select(section, true)
+                }
+                if (!swiped && Math.abs(dx) > dp(90) && Math.abs(dx) > Math.abs(dy) * 2f) {
+                    swiped = true
+                    val next = if (dx < 0) section + 1 else section - 1
+                    if (next in 0 until Feeds.sectionNames.size) select(next, false)
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    init {
+        applyBackground()
         col.orientation = LinearLayout.VERTICAL
         col.setPadding(dp(16), dp(18), dp(16), dp(28))
         addView(col)
@@ -99,7 +151,15 @@ class HomeView(
                 cell.gravity = Gravity.CENTER_HORIZONTAL
                 val b = Ui.button(act, d.first, sizeSp = 18f, compact = true, radius = 28) { onOpen(d.third) }
                 b.setTextColor(Ui.GOLD)
-                cell.addView(b, lp(dp(56), dp(56)))
+                val holder = FrameLayout(act)
+                holder.addView(b, FrameLayout.LayoutParams(dp(56), dp(56)))
+                val icon = ImageView(act)
+                icon.scaleType = ImageView.ScaleType.FIT_CENTER
+                icon.setPadding(dp(14), dp(14), dp(14), dp(18))
+                holder.addView(icon, FrameLayout.LayoutParams(dp(56), dp(56)))
+                val host = Uri.parse(d.third).host ?: ""
+                Images.load("https://www.google.com/s2/favicons?domain=$host&sz=128", icon, 128) { b.text = "" }
+                cell.addView(holder, lp(dp(56), dp(56)))
                 val l = TextView(act)
                 l.text = d.second
                 l.setTextColor(Ui.MUTED)
@@ -203,7 +263,7 @@ class HomeView(
     private fun card(item: Item): View {
         val card = LinearLayout(act)
         card.orientation = LinearLayout.VERTICAL
-        card.background = Ui.roundedBg(act, Ui.CARD, 16, Ui.LINE)
+        card.background = Ui.cardBg(act, 16)
         card.clipToOutline = true
         card.isClickable = true
         card.setOnClickListener { onOpen(item.link) }
@@ -221,7 +281,7 @@ class HomeView(
         val img = ImageView(act)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         frame.addView(img, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        Images.load(item.image, img, 600)
+        Images.load(item.image, img, 600, item.link)
         if (item.video) {
             val play = TextView(act)
             play.text = "\u25B6"

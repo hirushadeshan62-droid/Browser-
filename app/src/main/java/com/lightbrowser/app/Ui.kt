@@ -19,18 +19,91 @@ import android.widget.TextView
 
 /** Colours and the 3D "raised" button look used everywhere in Sandy. */
 object Ui {
-    val BG = Color.parseColor("#0B0A08")
-    val PANEL = Color.parseColor("#15120D")
-    val CARD = Color.parseColor("#1C1810")
-    val FIELD = Color.parseColor("#0F0D09")
-    val GOLD = Color.parseColor("#D4A83A")
-    val GOLD_LIGHT = Color.parseColor("#F3D27A")
-    val GOLD_DARK = Color.parseColor("#8A6A1C")
-    val TEXT = Color.parseColor("#F2E9D0")
-    val MUTED = Color.parseColor("#A89B7A")
-    val EDGE = Color.parseColor("#050403")
-    val LINE = Color.parseColor("#2E2616")
-    val INK = Color.parseColor("#1A1405")
+    var BG = Color.parseColor("#0B0A08")
+    var PANEL = Color.parseColor("#15120D")
+    var CARD = Color.parseColor("#1C1810")
+    var FIELD = Color.parseColor("#0F0D09")
+    var GOLD = Color.parseColor("#D4A83A")
+    var GOLD_LIGHT = Color.parseColor("#F3D27A")
+    var GOLD_DARK = Color.parseColor("#8A6A1C")
+    var TEXT = Color.parseColor("#F2E9D0")
+    var MUTED = Color.parseColor("#A89B7A")
+    var EDGE = Color.parseColor("#050403")
+    var LINE = Color.parseColor("#2E2616")
+    var INK = Color.parseColor("#1A1405")
+
+    /** Glass look on/off (translucent panels and glossy edges). */
+    var glass = true
+
+    /** Colour sets: light, main, dark. */
+    val accents = listOf(
+        Triple("Gold", "#F3D27A", "#D4A83A") to "#8A6A1C",
+        Triple("Ocean", "#8FD3FF", "#3FA7F0") to "#1F5F96",
+        Triple("Mint", "#9CF0C4", "#36C98A") to "#1B7A52",
+        Triple("Violet", "#CDB4FF", "#9A6BFF") to "#5A38A8",
+        Triple("Rose", "#FFB3C7", "#F0507F") to "#9A2A4D",
+        Triple("Flame", "#FFC48A", "#F28A2E") to "#9A5412"
+    )
+
+    fun applyAccent(index: Int) {
+        val a = accents[index.coerceIn(0, accents.size - 1)]
+        GOLD_LIGHT = Color.parseColor(a.first.second)
+        GOLD = Color.parseColor(a.first.third)
+        GOLD_DARK = Color.parseColor(a.second)
+    }
+
+    fun applyAccentRgb(rgb: Int) {
+        val hsv = FloatArray(3)
+        Color.colorToHSV(rgb, hsv)
+        val s = maxOf(hsv[1], 0.45f)
+        GOLD = Color.HSVToColor(floatArrayOf(hsv[0], s, 0.88f))
+        GOLD_LIGHT = Color.HSVToColor(floatArrayOf(hsv[0], s * 0.55f, 1f))
+        GOLD_DARK = Color.HSVToColor(floatArrayOf(hsv[0], s, 0.55f))
+    }
+
+    /** Average colour of a picture (looks at a tiny copy of it). */
+    fun averageColor(bmp: Bitmap): Int {
+        val t = Bitmap.createScaledBitmap(bmp, 12, 12, true)
+        var r = 0L
+        var g = 0L
+        var b = 0L
+        for (x in 0 until 12) for (y in 0 until 12) {
+            val c = t.getPixel(x, y)
+            r += Color.red(c)
+            g += Color.green(c)
+            b += Color.blue(c)
+        }
+        val n = 144
+        return Color.rgb((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
+    }
+
+    /** Cheap blur for old phones: shrink a lot, then stretch back. */
+    fun blurred(src: Bitmap, factor: Int = 16): Bitmap {
+        val w = maxOf(2, src.width / factor)
+        val h = maxOf(2, src.height / factor)
+        val small = Bitmap.createScaledBitmap(src, w, h, true)
+        return Bitmap.createScaledBitmap(small, src.width, src.height, true)
+    }
+
+    fun withAlpha(color: Int, alpha: Int): Int = Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
+
+    /** Panel colour: translucent when glass is on. */
+    fun panelColor(): Int = if (glass) withAlpha(PANEL, 215) else PANEL
+
+    /** Rounded glass panel with a light edge on top. */
+    fun glassPanel(ctx: Context, radiusDp: Int): GradientDrawable {
+        val g = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.argb(150, 52, 46, 34), Color.argb(190, 20, 17, 12))
+        )
+        g.cornerRadius = dp(ctx, radiusDp).toFloat()
+        g.setStroke(dp(ctx, 1), Color.argb(70, 255, 245, 215))
+        return g
+    }
+
+    /** Glass version of a card background. */
+    fun cardBg(ctx: Context, radiusDp: Int): GradientDrawable =
+        if (glass) glassPanel(ctx, radiusDp) else roundedBg(ctx, CARD, radiusDp, LINE)
 
     fun dp(ctx: Context, v: Int): Int = (v * ctx.resources.displayMetrics.density + 0.5f).toInt()
 
@@ -73,6 +146,9 @@ object Ui {
         if (gold) {
             tv.background = raised(ctx, GOLD_LIGHT, GOLD, GOLD_DARK, radius, 0)
             tv.setTextColor(INK)
+        } else if (glass) {
+            tv.background = raised(ctx, Color.argb(190, 64, 56, 40), Color.argb(200, 30, 26, 18), Color.argb(230, 5, 4, 3), radius, Color.argb(90, 255, 240, 200))
+            tv.setTextColor(TEXT)
         } else {
             tv.background = raised(ctx, Color.parseColor("#2E271A"), Color.parseColor("#211C12"), EDGE, radius, Color.parseColor("#4A3E22"))
             tv.setTextColor(TEXT)
