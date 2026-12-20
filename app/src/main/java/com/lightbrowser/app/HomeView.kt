@@ -1,6 +1,12 @@
 package com.lightbrowser.app
 
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.LayerDrawable
+import android.view.MotionEvent
+import android.net.Uri
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
@@ -32,23 +38,67 @@ class HomeView(
     private var shown = 0
     private var items: List<Item> = emptyList()
 
-    private class Dial(val letter: String, val label: String, val url: String, val domain: String)
-
     private val dials = listOf(
-        Dial("G", "Google", "https://www.google.com", "google.com"),
-        Dial("Y", "YouTube", "https://m.youtube.com", "youtube.com"),
-        Dial("W", "Wikipedia", "https://www.wikipedia.org", "wikipedia.org"),
-        Dial("f", "Facebook", "https://m.facebook.com", "facebook.com"),
-        Dial("S", "Spotify", "https://open.spotify.com", "spotify.com"),
-        Dial("Ge", "Genius", "https://genius.com", "genius.com"),
-        Dial("D", "Derana", "https://sinhala.adaderana.lk", "adaderana.lk"),
-        Dial("H", "Hiru", "https://www.hirunews.lk", "hirunews.lk")
+        Triple("G", "Google", "https://www.google.com"),
+        Triple("\u25B6", "YouTube", "https://m.youtube.com"),
+        Triple("W", "Wikipedia", "https://www.wikipedia.org"),
+        Triple("f", "Facebook", "https://m.facebook.com"),
+        Triple("\u266A", "Spotify", "https://open.spotify.com"),
+        Triple("Ge", "Genius", "https://genius.com"),
+        Triple("D", "Derana", "https://sinhala.adaderana.lk"),
+        Triple("H", "Hiru", "https://www.hirunews.lk")
     )
 
     private fun dp(v: Int): Int = Ui.dp(act, v)
 
+    private var downX = 0f
+    private var downY = 0f
+    private var pulled = false
+    private var swiped = false
+
+    private fun applyBackground() {
+        try {
+            if (store.bgPhoto && store.bgFile.exists()) {
+                val bmp = BitmapFactory.decodeFile(store.bgFile.path)
+                if (bmp != null) {
+                    background = LayerDrawable(arrayOf(BitmapDrawable(act.resources, bmp), ColorDrawable(Color.argb(150, 8, 7, 5))))
+                    return
+                }
+            }
+        } catch (e: Throwable) {
+            // fall back to plain colour
+        }
+        setBackgroundColor(Ui.BG)
+    }
+
+    /** Pull down at the top to refresh, swipe sideways to change section. */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = ev.x
+                downY = ev.y
+                pulled = false
+                swiped = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = ev.x - downX
+                val dy = ev.y - downY
+                if (!pulled && scrollY == 0 && dy > dp(110) && Math.abs(dy) > Math.abs(dx) * 1.5f) {
+                    pulled = true
+                    select(section, true)
+                }
+                if (!swiped && Math.abs(dx) > dp(90) && Math.abs(dx) > Math.abs(dy) * 2f) {
+                    swiped = true
+                    val next = if (dx < 0) section + 1 else section - 1
+                    if (next in 0 until Feeds.sectionNames.size) select(next, false)
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     init {
-        setBackgroundColor(Color.TRANSPARENT)
+        applyBackground()
         col.orientation = LinearLayout.VERTICAL
         col.setPadding(dp(16), dp(18), dp(16), dp(28))
         addView(col)
@@ -90,7 +140,7 @@ class HomeView(
         search.setTextColor(Ui.MUTED)
         col.addView(search, lp(match, dp(54)).also { it.topMargin = dp(16) })
 
-        // speed dials (with the site's own logo)
+        // speed dials
         for (r in 0 until 2) {
             val row = LinearLayout(act)
             row.orientation = LinearLayout.HORIZONTAL
@@ -99,19 +149,19 @@ class HomeView(
                 val cell = LinearLayout(act)
                 cell.orientation = LinearLayout.VERTICAL
                 cell.gravity = Gravity.CENTER_HORIZONTAL
-                val b = Ui.button(act, d.letter, sizeSp = 18f, compact = true, radius = 28) { onOpen(d.url) }
+                val b = Ui.button(act, d.first, sizeSp = 18f, compact = true, radius = 28) { onOpen(d.third) }
                 b.setTextColor(Ui.GOLD)
-                val frame = FrameLayout(act)
-                frame.addView(b, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                val ic = ImageView(act)
-                ic.scaleType = ImageView.ScaleType.FIT_CENTER
-                ic.setPadding(dp(14), dp(14), dp(14), dp(14))
-                ic.isClickable = false
-                frame.addView(ic, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-                Images.load("https://www.google.com/s2/favicons?domain=" + d.domain + "&sz=128", ic, 128) { b.text = "" }
-                cell.addView(frame, lp(dp(56), dp(56)))
+                val holder = FrameLayout(act)
+                holder.addView(b, FrameLayout.LayoutParams(dp(56), dp(56)))
+                val icon = ImageView(act)
+                icon.scaleType = ImageView.ScaleType.FIT_CENTER
+                icon.setPadding(dp(14), dp(14), dp(14), dp(18))
+                holder.addView(icon, FrameLayout.LayoutParams(dp(56), dp(56)))
+                val host = Uri.parse(d.third).host ?: ""
+                Images.load("https://www.google.com/s2/favicons?domain=$host&sz=128", icon, 128) { b.text = "" }
+                cell.addView(holder, lp(dp(56), dp(56)))
                 val l = TextView(act)
-                l.text = d.label
+                l.text = d.second
                 l.setTextColor(Ui.MUTED)
                 l.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
                 l.gravity = Gravity.CENTER
@@ -213,7 +263,7 @@ class HomeView(
     private fun card(item: Item): View {
         val card = LinearLayout(act)
         card.orientation = LinearLayout.VERTICAL
-        card.background = Ui.roundedBg(act, Ui.CARD, 16, Ui.LINE)
+        card.background = Ui.cardBg(act, 16)
         card.clipToOutline = true
         card.isClickable = true
         card.setOnClickListener { onOpen(item.link) }
@@ -231,14 +281,7 @@ class HomeView(
         val img = ImageView(act)
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         frame.addView(img, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        if (item.image != null) {
-            Images.load(item.image, img, 600) { label.visibility = View.GONE }
-        } else if (!item.video) {
-            Feeds.pool.execute {
-                val u = Feeds.ogImage(item.link)
-                if (u != null) act.runOnUiThread { Images.load(u, img, 600) { label.visibility = View.GONE } }
-            }
-        }
+        Images.load(item.image, img, 600, item.link)
         if (item.video) {
             val play = TextView(act)
             play.text = "\u25B6"

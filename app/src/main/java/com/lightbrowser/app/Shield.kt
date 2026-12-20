@@ -2,91 +2,10 @@ package com.lightbrowser.app
 
 import android.content.Context
 import android.net.Uri
-import java.io.DataInputStream
-import java.io.DataOutputStream
 import java.io.File
-import java.util.Arrays
-import java.util.concurrent.atomic.AtomicInteger
 
 /** Tracker blocking, link cleaning and address handling. No UI code here. */
 object Shield {
-    val blockedCount = AtomicInteger(0)
-    val popupCount = AtomicInteger(0)
-
-    /** Big blocklist (hashed domains, sorted) that is downloaded and refreshed daily. */
-    @Volatile
-    private var extra = LongArray(0)
-
-    private const val LIST_URL = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
-
-    private fun h64(s: String): Long {
-        var h = -3750763034362895579L
-        for (c in s) {
-            h = h xor c.code.toLong()
-            h *= 1099511628211L
-        }
-        return h
-    }
-
-    fun extraSize(): Int = extra.size
-
-    fun loadExtra(ctx: Context) {
-        try {
-            val f = File(ctx.filesDir, "blocklist.bin")
-            if (!f.exists()) return
-            val n = (f.length() / 8).toInt()
-            val arr = LongArray(n)
-            DataInputStream(f.inputStream().buffered()).use { inp ->
-                for (i in 0 until n) arr[i] = inp.readLong()
-            }
-            extra = arr
-        } catch (e: Exception) {
-            Diag.log("blocklist load failed: " + e.message)
-        }
-    }
-
-    /** Downloads the list in the background (at most once a day unless [force]). */
-    fun updateExtra(ctx: Context, force: Boolean, done: (Int) -> Unit) {
-        val f = File(ctx.filesDir, "blocklist.bin")
-        if (!force && f.exists() && System.currentTimeMillis() - f.lastModified() < 24L * 3600_000L) return
-        Thread {
-            var count = -1
-            try {
-                val text = Feeds.http(LIST_URL)
-                if (text != null) {
-                    val out = ArrayList<Long>()
-                    for (line in text.lineSequence()) {
-                        val t = line.trim()
-                        if (t.isEmpty() || t.startsWith("#")) continue
-                        val parts = t.split(Regex("\\s+"))
-                        if (parts.size < 2) continue
-                        if (parts[0] != "0.0.0.0" && parts[0] != "127.0.0.1") continue
-                        val d = parts[1].lowercase()
-                        if (!d.contains('.') || d == "0.0.0.0" || d == "localhost") continue
-                        out.add(h64(d))
-                    }
-                    if (out.size > 1000) {
-                        val arr = out.toLongArray()
-                        arr.sort()
-                        DataOutputStream(f.outputStream().buffered()).use { o ->
-                            for (v in arr) o.writeLong(v)
-                        }
-                        extra = arr
-                        count = arr.size
-                    }
-                }
-            } catch (e: Exception) {
-                Diag.log("blocklist update failed: " + e.message)
-            }
-            Diag.log("blocklist update: " + count)
-            done(count)
-        }.start()
-    }
-
-    private fun inExtra(h: String): Boolean {
-        val e = extra
-        return e.isNotEmpty() && Arrays.binarySearch(e, h64(h)) >= 0
-    }
 
     private val blockedHosts = hashSetOf(
         "doubleclick.net", "googlesyndication.com", "googleadservices.com",
@@ -102,8 +21,90 @@ object Shield {
         "ads.twitter.com", "analytics.twitter.com", "ads.linkedin.com",
         "analytics.tiktok.com", "ads.tiktok.com", "appsflyer.com", "adjust.com",
         "mc.yandex.ru", "adsafeprotected.com", "demdex.net", "krxd.net",
-        "bluekai.com", "rlcdn.com", "taboolasyndication.com", "ib.adnxs.com"
+        "bluekai.com", "rlcdn.com", "taboolasyndication.com", "ib.adnxs.com",
+        "adcolony.com", "applovin.com", "unity3d.com/ads", "unityads.unity3d.com", "chartboost.com",
+        "inmobi.com", "mopub.com", "vungle.com", "ironsrc.com", "supersonicads.com", "startappservice.com",
+        "adsymptotic.com", "adtechus.com", "bidswitch.net", "contextweb.com", "lijit.com", "sharethrough.com",
+        "triplelift.com", "33across.com", "indexww.com", "gumgum.com", "sovrn.com", "undertone.com",
+        "adroll.com", "perfectaudience.com", "bounceexchange.com", "tapad.com", "everesttech.net",
+        "mathtag.com", "turn.com", "w55c.net", "agkn.com", "exelator.com", "eyeota.net", "liveramp.com",
+        "pippio.com", "id5-sync.com", "crwdcntrl.net", "addthis.com", "sharethis.com", "disqusads.com",
+        "fullstory.com", "mouseflow.com", "crazyegg.com", "luckyorange.com", "inspectlet.com",
+        "segment.io", "segment.com", "heap.io", "heapanalytics.com", "branch.io", "kochava.com",
+        "singular.net", "tenjin.io", "flurry.com", "newrelic.com", "nr-data.net", "optimizely.com",
+        "vwo.com", "abtasty.com", "chartbeat.com", "chartbeat.net", "parsely.com", "comscore.com",
+        "imrworldwide.com", "nielsen.com", "omtrdc.net", "2o7.net", "adobedtm.com", "demdex.com",
+        "facebook.net", "connect.facebook.net", "pixel.facebook.com", "an.facebook.com",
+        "ads.yahoo.com", "analytics.yahoo.com", "adserver.yahoo.com", "ads.pinterest.com", "ct.pinterest.com",
+        "ads.reddit.com", "events.redditmedia.com", "snap.licdn.com", "px.ads.linkedin.com",
+        "sc-static.net", "tr.snapchat.com", "ads.snapchat.com", "static.ads-twitter.com",
+        "yandex.ru/metrika", "top-fwz1.mail.ru", "counter.yadro.ru", "hit.gemius.pl", "gemius.pl",
+        "popcash.net", "adcash.com", "clickadu.com", "hilltopads.net", "juicyads.com", "trafficjunky.net",
+        "trafficfactory.biz", "adsterra.com", "richpush.co", "pushwoosh.com", "onesignal.com/sdk",
+        "cdn.mgid.com", "adskeeper.com", "lentainform.com", "bidvertiser.com", "revenuehits.com",
+        "infolinks.com", "kontera.com", "adblade.com", "plugrush.com", "a-ads.com", "coinhive.com",
+        "coin-hive.com", "jsecoin.com", "crypto-loot.com", "minero.cc", "webminepool.com"
     )
+
+    /** Extra hosts downloaded by [refresh] (ads, trackers, malware). */
+    @Volatile
+    private var extra: HashSet<String> = HashSet()
+
+    @Volatile
+    var blockedThisSession = 0
+
+    fun listSize(): Int = blockedHosts.size + extra.size
+
+    private fun listFile(ctx: Context) = File(ctx.filesDir, "blocklist.txt")
+
+    /** Loads the downloaded list from disk (fast, a few thousand lines). */
+    fun load(ctx: Context) {
+        val f = listFile(ctx)
+        if (!f.exists()) return
+        try {
+            val set = HashSet<String>()
+            f.forEachLine { if (it.isNotBlank()) set.add(it.trim()) }
+            extra = set
+        } catch (e: Exception) {
+            // ignore a broken file
+        }
+    }
+
+    /** Downloads fresh lists at most once a day, in the background. */
+    fun refresh(ctx: Context, force: Boolean = false) {
+        val app = ctx.applicationContext
+        val f = listFile(app)
+        if (!force && f.exists() && System.currentTimeMillis() - f.lastModified() < 24 * 3600_000L) return
+        Thread {
+            try {
+                val set = HashSet<String>()
+                val sources = listOf(
+                    "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=nohtml&showintro=0&mimetype=plaintext",
+                    "https://urlhaus.abuse.ch/downloads/hostfile/"
+                )
+                val rx = Regex("^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}$")
+                for (u in sources) {
+                    val body = Feeds.http(u) ?: continue
+                    for (line in body.lineSequence()) {
+                        val t = line.trim().lowercase()
+                        if (t.isEmpty() || t.startsWith("#")) continue
+                        val host = t.split(Regex("\\s+")).last()
+                        if (host == "localhost" || !rx.matches(host)) continue
+                        if (set.size < 25000) set.add(host)
+                    }
+                }
+                if (set.size > 100) {
+                    f.writeText(set.joinToString("\n"))
+                    extra = set
+                    Diag.log("Block list updated: ${set.size} extra hosts")
+                } else {
+                    Diag.log("Block list update got only ${set.size} hosts, kept the old one")
+                }
+            } catch (e: Exception) {
+                Diag.log("Block list update failed: ${e.message}")
+            }
+        }.start()
+    }
 
     private val trackingParams = hashSetOf(
         "fbclid", "gclid", "gbraid", "wbraid", "dclid", "msclkid", "mc_eid",
@@ -114,7 +115,7 @@ object Shield {
     fun isBlocked(host: String): Boolean {
         var h = host.lowercase()
         while (true) {
-            if (h in blockedHosts || inExtra(h)) return true
+            if (h in blockedHosts || h in extra) return true
             val i = h.indexOf('.')
             if (i < 0) return false
             h = h.substring(i + 1)
@@ -151,12 +152,56 @@ object Shield {
         }
     }
 
+    /** Address bar shortcuts: "yt lofi", "w tesla", "g news", "d privacy", "gen artist song". */
+    private val shortcuts = mapOf(
+        "yt" to "https://m.youtube.com/results?search_query=",
+        "w" to "https://en.wikipedia.org/w/index.php?search=",
+        "g" to "https://www.google.com/search?q=",
+        "d" to "https://duckduckgo.com/?q=",
+        "gen" to "https://genius.com/search?q=",
+        "sp" to "https://open.spotify.com/search/",
+        "maps" to "https://www.google.com/maps/search/"
+    )
+
     /** Turns what the user typed into a URL: https first, otherwise a search with [searchTemplate]. */
     fun toUrl(input: String, searchTemplate: String): String {
         val q = input.trim()
-        if (q.startsWith("http://") || q.startsWith("https://") || q.startsWith("about:")) return q
+        if (q.startsWith("http://") || q.startsWith("https://") || q.startsWith("about:") || q.startsWith("file:")) return q
+        val sp = q.indexOf(' ')
+        if (sp > 0) {
+            val base = shortcuts[q.substring(0, sp).lowercase()]
+            val rest = q.substring(sp + 1).trim()
+            if (base != null && rest.isNotEmpty()) return base + Uri.encode(rest)
+        }
         val looksLikeHost = !q.contains(" ") && (q.contains(".") || q.startsWith("localhost"))
         if (looksLikeHost) return "https://$q"
         return searchTemplate + Uri.encode(q)
+    }
+
+    /** Hides the common cookie / consent banners. */
+    const val COOKIE_JS = "(function(){if(document.getElementById('sandy-cookie'))return;" +
+        "var s=document.createElement('style');s.id='sandy-cookie';" +
+        "s.textContent='#onetrust-banner-sdk,#onetrust-consent-sdk,#CybotCookiebotDialog,#CybotCookiebotDialogBodyUnderlay," +
+        ".cc-window,.cc-banner,#cookieconsent,#cookie-banner,#cookie-notice,#cookie-law-info-bar,.cookie-banner," +
+        ".cookie-consent,.cookie-notice,.fc-consent-root,.qc-cmp2-container,#truste-consent-track,.evidon-banner," +
+        "#sp_message_container_,[id^=sp_message_container],.didomi-popup-container,#didomi-host,.osano-cm-window," +
+        "#gdpr-cookie-message,.gdpr-banner,#gdpr-banner,.truste_overlay{display:none!important}" +
+        "html,body{overflow:auto!important}';" +
+        "(document.head||document.documentElement).appendChild(s);})();"
+
+    /** Upgrades plain http to https (leaves local and IP addresses alone). */
+    fun upgrade(url: String): String {
+        if (!url.startsWith("http://")) return url
+        val host = try { Uri.parse(url).host ?: return url } catch (e: Exception) { return url }
+        if (host == "localhost" || host.endsWith(".local") || Regex("^[0-9.]+$").matches(host)) return url
+        return "https://" + url.substring(7)
+    }
+
+    private val riskyExt = setOf("apk", "exe", "bat", "cmd", "scr", "msi", "jar", "dmg", "pif", "vbs", "js", "com", "sh", "apks", "xapk")
+
+    /** True for file types that can carry malware. */
+    fun risky(fileName: String): Boolean {
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        return ext in riskyExt
     }
 }
