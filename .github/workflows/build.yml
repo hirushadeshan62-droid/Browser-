@@ -24,11 +24,30 @@ jobs:
           gradle-version: "8.9"
 
       - name: Build debug APK
-        run: gradle assembleDebug --no-daemon
+        run: |
+          set -o pipefail
+          gradle assembleDebug --no-daemon 2>&1 | tee build.log
 
       - name: Build release APK
         continue-on-error: true
-        run: gradle assembleRelease --no-daemon
+        run: |
+          set -o pipefail
+          gradle assembleRelease --no-daemon 2>&1 | tee -a build.log
+
+      - name: Publish build log
+        if: always()
+        run: |
+          mkdir -p logout
+          grep -E "^e: |error:|FAILED|What went wrong" -A3 build.log | head -n 150 > logout/errors.txt || true
+          tail -n 60 build.log > logout/tail.txt || true
+          cd logout
+          git init -q -b buildlog
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add .
+          git commit -q -m "build log"
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git push -q --force origin buildlog
 
       - name: Publish APK to apk branch
         run: |
