@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-data class Entry(val title: String, val url: String, val time: Long = 0L, val tag: String = "")
+data class Entry(val title: String, val url: String, val time: Long = 0L)
 data class Source(val section: Int, val kind: String, val value: String, val name: String)
 
 /** Everything Sandy remembers: settings, bookmarks, history, tabs, news sources and saved news. */
@@ -29,179 +29,6 @@ class Store(context: Context) {
         get() = p.getString("name", "") ?: ""
         set(v) { p.edit().putString("name", v).apply() }
 
-    // ---------------------------------------------------------------- more settings
-
-    private fun flag(key: String, def: Boolean) = p.getBoolean(key, def)
-    private fun setFlag(key: String, v: Boolean) { p.edit().putBoolean(key, v).apply() }
-
-    var glass: Boolean
-        get() = flag("glass", true)
-        set(v) = setFlag("glass", v)
-    var autoHide: Boolean
-        get() = flag("autohide", true)
-        set(v) = setFlag("autohide", v)
-    var httpsUpgrade: Boolean
-        get() = flag("https_up", true)
-        set(v) = setFlag("https_up", v)
-    var blockPopups: Boolean
-        get() = flag("popups", true)
-        set(v) = setFlag("popups", v)
-    var hideCookie: Boolean
-        get() = flag("cookie_ban", true)
-        set(v) = setFlag("cookie_ban", v)
-    var lite: Boolean
-        get() = flag("lite", false)
-        set(v) = setFlag("lite", v)
-    var clearOnExit: Boolean
-        get() = flag("clear_exit", false)
-        set(v) = setFlag("clear_exit", v)
-    var addrBottom: Boolean
-        get() = flag("addr_bottom", false)
-        set(v) = setFlag("addr_bottom", v)
-    var alertsNews: Boolean
-        get() = flag("alert_news", false)
-        set(v) = setFlag("alert_news", v)
-    var alertsReleases: Boolean
-        get() = flag("alert_rel", false)
-        set(v) = setFlag("alert_rel", v)
-    var bgPhoto: Boolean
-        get() = flag("bg_photo", false)
-        set(v) = setFlag("bg_photo", v)
-
-    var accent: Int
-        get() = p.getInt("accent", 0)
-        set(v) { p.edit().putInt("accent", v).apply() }
-
-    /** Used when the colours follow the background photo (accent = -1). */
-    var accentRgb: Int
-        get() = p.getInt("accent_rgb", 0xD4A83A)
-        set(v) { p.edit().putInt("accent_rgb", v).apply() }
-
-    var pin: String
-        get() = p.getString("pin", "") ?: ""
-        set(v) { p.edit().putString("pin", v).apply() }
-
-    /** Favourite artists, comma separated, for new-release alerts. */
-    var artists: String
-        get() = p.getString("artists", "") ?: ""
-        set(v) { p.edit().putString("artists", v).apply() }
-
-    val bgFile: File
-        get() = File(ctx.filesDir, "bg.jpg")
-
-    val offlineDir: File
-        get() = File(ctx.filesDir, "offline").also { it.mkdirs() }
-
-    // per-site Shield switch and text size
-    fun siteShieldOff(host: String?): Boolean =
-        host != null && p.getStringSet("shield_off", emptySet())!!.contains(host)
-
-    fun toggleSiteShield(host: String): Boolean {
-        val set = HashSet(p.getStringSet("shield_off", emptySet())!!)
-        val nowOff = if (set.contains(host)) { set.remove(host); false } else { set.add(host); true }
-        p.edit().putStringSet("shield_off", set).apply()
-        return nowOff
-    }
-
-    fun textZoom(host: String?): Int = if (host == null) 100 else p.getInt("zoom:$host", 100)
-
-    fun setTextZoom(host: String, z: Int) { p.edit().putInt("zoom:$host", z).apply() }
-
-    // privacy counters
-    fun statBlocked(): Long = p.getLong("st_blocked", 0L)
-    fun statBytes(): Long = p.getLong("st_bytes", 0L)
-    fun statSaved(): Long = p.getLong("st_saved", 0L)
-
-    fun addStats(blocked: Long, bytes: Long) {
-        if (blocked == 0L && bytes == 0L) return
-        p.edit().putLong("st_blocked", statBlocked() + blocked).putLong("st_bytes", statBytes() + bytes).apply()
-    }
-
-    fun resetStats() {
-        p.edit().putLong("st_blocked", 0L).putLong("st_bytes", 0L).apply()
-    }
-
-    // reading list, quick notes, saved offline pages
-    fun readingList(): MutableList<Entry> = readList("rl")
-
-    fun addReading(title: String, url: String) {
-        val l = readList("rl")
-        l.removeAll { it.url == url }
-        l.add(0, Entry(title.ifBlank { url }, url, System.currentTimeMillis()))
-        writeList("rl", l)
-    }
-
-    fun removeReading(e: Entry) {
-        val l = readList("rl")
-        l.removeAll { it.url == e.url }
-        writeList("rl", l)
-    }
-
-    fun notes(): MutableList<Entry> = readList("notes")
-
-    fun addNote(text: String) {
-        val l = readList("notes")
-        l.add(0, Entry(text, "", System.currentTimeMillis()))
-        writeList("notes", l)
-    }
-
-    fun removeNote(e: Entry) {
-        val l = readList("notes")
-        l.removeAll { it.time == e.time && it.title == e.title }
-        writeList("notes", l)
-    }
-
-    fun offlinePages(): MutableList<Entry> = readList("off")
-
-    fun addOffline(title: String, url: String, path: String) {
-        val l = readList("off")
-        l.add(0, Entry(title.ifBlank { url }, url, System.currentTimeMillis(), path))
-        writeList("off", l)
-    }
-
-    fun removeOffline(e: Entry) {
-        val l = readList("off")
-        l.removeAll { it.tag == e.tag }
-        writeList("off", l)
-        try { File(e.tag).delete() } catch (x: Exception) { /* ignore */ }
-    }
-
-    // bookmarks with folders and backup
-    fun setBookmarkFolder(url: String, folder: String) {
-        val l = readList("bm")
-        val i = l.indexOfFirst { it.url == url }
-        if (i >= 0) {
-            l[i] = l[i].copy(tag = folder)
-            writeList("bm", l)
-        }
-    }
-
-    fun exportBookmarks(): String {
-        val a = JSONArray()
-        for (e in readList("bm")) a.put(JSONObject().put("t", e.title).put("u", e.url).put("m", e.time).put("g", e.tag))
-        return a.toString(1)
-    }
-
-    /** Merges bookmarks from a backup. Returns how many were new. */
-    fun importBookmarks(json: String): Int {
-        var added = 0
-        try {
-            val a = JSONArray(json)
-            val l = readList("bm")
-            for (i in 0 until a.length()) {
-                val o = a.getJSONObject(i)
-                val u = o.optString("u")
-                if (u.isBlank() || l.any { it.url == u }) continue
-                l.add(Entry(o.optString("t"), u, o.optLong("m"), o.optString("g")))
-                added++
-            }
-            writeList("bm", l)
-        } catch (e: Exception) {
-            // bad file
-        }
-        return added
-    }
-
     val searchTemplate: String
         get() = when (engine) {
             "ddg" -> "https://duckduckgo.com/?q="
@@ -212,6 +39,53 @@ class Store(context: Context) {
     val photoFile: File
         get() = File(ctx.filesDir, "profile.jpg")
 
+    val bgFile: File
+        get() = File(ctx.filesDir, "bg.jpg")
+
+    var accent: Int
+        get() = p.getInt("accent", 0xFFD4A83A.toInt())
+        set(v) { p.edit().putInt("accent", v).apply() }
+
+    var gradIndex: Int
+        get() = p.getInt("grad", 0)
+        set(v) { p.edit().putInt("grad", v).apply() }
+
+    var glass: Boolean
+        get() = p.getBoolean("glass", true)
+        set(v) { p.edit().putBoolean("glass", v).apply() }
+
+    var bgPhotoOn: Boolean
+        get() = p.getBoolean("bgphoto", false)
+        set(v) { p.edit().putBoolean("bgphoto", v).apply() }
+
+    var autoColors: Boolean
+        get() = p.getBoolean("autocolors", true)
+        set(v) { p.edit().putBoolean("autocolors", v).apply() }
+
+    var autoHide: Boolean
+        get() = p.getBoolean("autohide", true)
+        set(v) { p.edit().putBoolean("autohide", v).apply() }
+
+    var clearOnExit: Boolean
+        get() = p.getBoolean("clearexit", false)
+        set(v) { p.edit().putBoolean("clearexit", v).apply() }
+
+    var pendingPanel: String
+        get() = p.getString("pending", "") ?: ""
+        set(v) { p.edit().putString("pending", v).apply() }
+
+    val blockedTotal: Long
+        get() = p.getLong("blocked_total", 0L)
+
+    val popupsTotal: Long
+        get() = p.getLong("popups_total", 0L)
+
+    fun addStats(blocked: Long, popups: Long) {
+        if (blocked == 0L && popups == 0L) return
+        p.edit().putLong("blocked_total", blockedTotal + blocked)
+            .putLong("popups_total", popupsTotal + popups).apply()
+    }
+
     // ---------------------------------------------------------------- lists
 
     private fun readList(key: String): MutableList<Entry> {
@@ -220,7 +94,7 @@ class Store(context: Context) {
             val a = JSONArray(p.getString(key, "[]"))
             for (i in 0 until a.length()) {
                 val o = a.getJSONObject(i)
-                out.add(Entry(o.optString("t"), o.optString("u"), o.optLong("m"), o.optString("g")))
+                out.add(Entry(o.optString("t"), o.optString("u"), o.optLong("m")))
             }
         } catch (e: Exception) {
             // ignore broken data
@@ -230,7 +104,7 @@ class Store(context: Context) {
 
     private fun writeList(key: String, list: List<Entry>) {
         val a = JSONArray()
-        for (e in list) a.put(JSONObject().put("t", e.title).put("u", e.url).put("m", e.time).put("g", e.tag))
+        for (e in list) a.put(JSONObject().put("t", e.title).put("u", e.url).put("m", e.time))
         p.edit().putString(key, a.toString()).apply()
     }
 
